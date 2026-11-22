@@ -150,10 +150,32 @@ const CONFIG = {
   autoCapture: true   // envia el interes en cuanto abren la pagina, con los datos del enlace (no dependen de rellenar)
 };
 
-// Prefill desde el enlace del email (?n=&e=&c=)
+// Prefill desde el enlace del email.
+// 22-nov · El enlace NUEVO trae solo ?r=<id opaco> y los datos se piden al worker, para que
+// el nombre y el email del lead no viajen escritos en la direccion (misma regla que el
+// enlace del informe). Se siguen aceptando los enlaces VIEJOS (?n=&e=): los 9 correos del
+// 22-nov salieron con ese formato y si dejaran de funcionar se perderian justo esos leads.
+// Cuando ya no queden enlaces viejos vivos (90 dias), se puede quitar esa rama.
 const qs = new URLSearchParams(location.search);
-if (qs.get('n')) document.getElementById('f_nombre').value = qs.get('n');
-if (qs.get('e')) document.getElementById('f_email').value = qs.get('e');
+const API_INFORME = 'https://horse-magnet.albertojzm1993.workers.dev';
+
+function prefill(nombre, email){
+  if (nombre) document.getElementById('f_nombre').value = nombre;
+  if (email)  document.getElementById('f_email').value  = email;
+  // Captura automatica del interes al abrir (independiente del formulario)
+  if (CONFIG.autoCapture && (nombre || email)) {
+    sendToBackend({ nombre: nombre || '', email: email || '', reto:'[Interes desde el informe]' });
+  }
+}
+
+if (qs.get('n') || qs.get('e')) {            // enlace viejo: los datos vienen en la URL
+  prefill(qs.get('n'), qs.get('e'));
+} else if (qs.get('r')) {                    // enlace nuevo: solo el id, los datos se piden
+  fetch(API_INFORME.replace(/\/$/, '') + '/report/' + encodeURIComponent(qs.get('r')))
+    .then(function(r){ return r.ok ? r.json() : null; })
+    .then(function(d){ if (d) prefill(d.nombre, d.email); })
+    .catch(function(){ /* sin datos: el lead rellena a mano y la pagina funciona igual */ });
+}
 
 function collect(){
   const f = document.getElementById('interesForm');
@@ -166,10 +188,8 @@ function sendToBackend(data){
   for(const k in CONFIG.fields){ if(data[k]) body.append(CONFIG.fields[k], data[k]); }
   fetch(CONFIG.formAction, { method:'POST', mode:'no-cors', body });
 }
-// Captura automatica del interes al abrir (independiente del formulario)
-if (CONFIG.autoCapture && (qs.get('e') || qs.get('n'))) {
-  sendToBackend({ nombre:qs.get('n')||'', email:qs.get('e')||'', reto:'[Interes desde el informe]' });
-}
+// (la captura automatica vive ahora dentro de prefill(), que la hace con los datos
+// vengan de la URL vieja o del worker)
 document.getElementById('sendBtn').addEventListener('click', function(){
   sendToBackend(collect());
   document.getElementById('formView').classList.add('hide');
